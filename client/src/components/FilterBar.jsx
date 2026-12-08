@@ -3,13 +3,6 @@ import { Row, Col, Switch, Select, InputNumber, Space, Typography, Segmented, Bu
 import { TableOutlined, CalendarOutlined, UnorderedListOutlined, CheckSquareOutlined, CloseOutlined, InboxOutlined, UndoOutlined } from '@ant-design/icons'
 import LabelPills from './LabelPills'
 
-const DAYS_OPTIONS = [
-  { label: 'Today',       value: 1  },
-  { label: 'Last 7 days', value: 7  },
-  { label: 'Last 30 days',value: 30 },
-  { label: 'Last 90 days',value: 90 },
-]
-
 export default function FilterBar({
   labels,
   states,
@@ -114,21 +107,7 @@ export default function FilterBar({
           </Col>
         )}
 
-        <Col>
-          <Space>
-            <Typography.Text>Updated within:</Typography.Text>
-            <Select
-              allowClear
-              placeholder="All time"
-              style={{ minWidth: 130 }}
-              value={filters.daysOld}
-              onChange={val => onFiltersChange({ ...filters, daysOld: val || null })}
-              options={DAYS_OPTIONS}
-            />
-          </Space>
-        </Col>
-
-        {(viewMode === 'kanban' || viewMode === 'roadmap') && (
+{(viewMode === 'kanban' || viewMode === 'roadmap') && (
           <Col>
             <Space>
               <Typography.Text>Compact:</Typography.Text>

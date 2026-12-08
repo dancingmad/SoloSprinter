@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { Button, Typography, Modal, Input, Select, Tooltip } from 'antd'
+import { Button, Typography, Modal, Input, Select, Tooltip, Segmented } from 'antd'
 import { LeftOutlined, RightOutlined, FullscreenOutlined, FullscreenExitOutlined, EyeInvisibleOutlined, UndoOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import TaskModal from './TaskModal'
 
@@ -132,6 +132,20 @@ function barStateStyle(task) {
 }
 
 
+// ── State-based bar colour (colorMode === 'state') ───────────────────────────
+const STATE_COLORS = { todo: '#f5222d', progress: '#fa8c16', done: '#52c41a' }
+
+function stateBarColor(state, allStates) {
+  const s = (state || '').toLowerCase()
+  if (/done|complet|finish|deliver|ship|clos|resolv/.test(s))                    return STATE_COLORS.done
+  if (/progress|wip|doing|activ|review|test|ready|rollout|analyz|implement/.test(s)) return STATE_COLORS.progress
+  if (/todo|backlog|new|open|pending|plan|not.?start/.test(s))                   return STATE_COLORS.todo
+  const idx = allStates.indexOf(state), n = allStates.length
+  if (n === 0 || idx === 0)  return STATE_COLORS.todo
+  if (idx === n - 1)         return STATE_COLORS.done
+  return STATE_COLORS.progress
+}
+
 // ── component ─────────────────────────────────────────────────────────────────
 
 export default function RoadmapBoard({
@@ -160,6 +174,7 @@ export default function RoadmapBoard({
   const [pendingTitle, setPendingTitle]         = useState('')
   const [isPresentationMode, setIsPresentationMode] = useState(false)
   const [showRowDividers, setShowRowDividers]         = useState(false)
+  const [colorMode, setColorMode]                     = useState('row')  // 'row' | 'state'
   const [zoomMonths, setZoomMonths]             = useState(3)
 
   useEffect(() => {
@@ -312,14 +327,22 @@ export default function RoadmapBoard({
     const items = []
     let row = 3  // rows 1+2 are sticky headers
 
+    // Sort tasks within a group by their earliest roadmap month (left-to-right order)
+    const byStartMonth = (a, b) => {
+      const aStart = [...(a.roadmapMonths || [])].sort()[0] ?? '9999-99'
+      const bStart = [...(b.roadmapMonths || [])].sort()[0] ?? '9999-99'
+      if (aStart !== bStart) return aStart < bStart ? -1 : 1
+      return (a.priority ?? 9999) - (b.priority ?? 9999)
+    }
+
     if (swimlaneMode) {
       const effectiveSwimlanes = archivedMode
         ? swimlanes
         : swimlanes.filter(s => !archivedSwimlanes.includes(s))
       for (const swimlane of effectiveSwimlanes) {
-        const slTasks = filteredTasks.filter(t =>
-          t.swimlane === swimlane && (getEffectiveMonths(t).length > 0)
-        )
+        const slTasks = filteredTasks
+          .filter(t => t.swimlane === swimlane && (getEffectiveMonths(t).length > 0))
+          .sort(byStartMonth)
         items.push({ type: 'swimlane-header', swimlane, gridRow: row++ })
         for (const task of slTasks) {
           items.push({ type: 'task', task, gridRow: row++, rowKey: swimlane })
@@ -327,18 +350,18 @@ export default function RoadmapBoard({
       }
     } else {
       for (const label of labels) {
-        const labelTasks = filteredTasks.filter(t =>
-          t.label === label && (getEffectiveMonths(t).length > 0)
-        )
+        const labelTasks = filteredTasks
+          .filter(t => t.label === label && (getEffectiveMonths(t).length > 0))
+          .sort(byStartMonth)
         if (labelTasks.length === 0) continue
         items.push({ type: 'label-header', label, gridRow: row++ })
         for (const task of labelTasks) {
           items.push({ type: 'task', task, gridRow: row++, rowKey: label })
         }
       }
-      const noLabelTasks = filteredTasks.filter(t =>
-        !t.label && (getEffectiveMonths(t).length > 0)
-      )
+      const noLabelTasks = filteredTasks
+        .filter(t => !t.label && (getEffectiveMonths(t).length > 0))
+        .sort(byStartMonth)
       if (noLabelTasks.length > 0) {
         items.push({ type: 'label-header', label: '(No Label)', gridRow: row++ })
         for (const task of noLabelTasks) {
@@ -436,6 +459,14 @@ export default function RoadmapBoard({
             { label: '12 months', value: 12 },
           ]}
         />
+        <Segmented
+          value={colorMode}
+          onChange={setColorMode}
+          options={[
+            { label: 'Row colors',   value: 'row'   },
+            { label: 'State colors', value: 'state' },
+          ]}
+        />
         {isPresentationMode && (
           <Button
             icon={<UnorderedListOutlined />}
@@ -489,8 +520,8 @@ export default function RoadmapBoard({
           gridTemplateColumns: isPresentationMode
             ? `minmax(120px, 1fr) repeat(${zoomMonths}, minmax(80px, 1fr))`
             : `${ROW_HEADER_WIDTH}px repeat(${zoomMonths}, minmax(56px, 1fr))`,
-          border: isPresentationMode ? 'none' : '1px solid #e8e8e8',
-          background: isPresentationMode ? '#fff' : undefined,
+          border: '1px solid #e8e8e8',
+          background: '#fff',
           overflowX: 'auto',
           overflowY: 'auto',
           flex: 1,
@@ -503,9 +534,8 @@ export default function RoadmapBoard({
         <div style={{
           ...stickyTH,
           gridColumn: 1, gridRow: 1, zIndex: 4,
-          background: isPresentationMode ? '#fff' : undefined,
-          border: isPresentationMode ? 'none' : undefined,
-          borderBottom: isPresentationMode ? 'none' : undefined,
+          background: '#fff',
+          border: 'none',
         }} />
         {quarterGroups.map((qg, i) => {
           const p = Q_PALETTE[qg.colorIdx]
@@ -514,14 +544,13 @@ export default function RoadmapBoard({
               ...stickyTH,
               gridColumn: `${qg.startIdx + colOff} / ${qg.startIdx + qg.span + colOff}`,
               gridRow: 1,
-              background: isPresentationMode ? p.bar : p.bg,
-              border: isPresentationMode ? 'none' : undefined,
-              borderRight: isPresentationMode ? '2px solid rgba(255,255,255,0.35)' : undefined,
-              borderBottom: isPresentationMode ? 'none' : `2px solid ${p.border}`,
-              color: isPresentationMode ? '#fff' : p.text,
+              background: p.bar,
+              border: 'none',
+              borderRight: '2px solid rgba(255,255,255,0.35)',
+              color: '#fff',
               fontWeight: 700,
-              fontSize: isPresentationMode ? 16 : 13,
-              letterSpacing: isPresentationMode ? '0.03em' : undefined,
+              fontSize: isPresentationMode ? 16 : 14,
+              letterSpacing: '0.03em',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               zIndex: 3,
             }}>
@@ -535,9 +564,9 @@ export default function RoadmapBoard({
         <div style={{
           ...stickyTH,
           gridColumn: 1, gridRow: 2, top: HEADER_ROW_HEIGHT, zIndex: 4,
-          background: isPresentationMode ? '#fff' : undefined,
-          border: isPresentationMode ? 'none' : undefined,
-          borderBottom: isPresentationMode ? '2px solid #e0e0e0' : undefined,
+          background: '#fff',
+          border: 'none',
+          borderBottom: '2px solid #e0e0e0',
         }} />
         {visibleMonths.map((m, i) => {
           const p = Q_PALETTE[quarterIndex(m)]
@@ -547,12 +576,12 @@ export default function RoadmapBoard({
               gridColumn: i + colOff,
               gridRow: 2,
               top: HEADER_ROW_HEIGHT,
-              background: isPresentationMode ? '#fff' : p.bg,
-              border: isPresentationMode ? 'none' : undefined,
-              borderBottom: isPresentationMode ? '2px solid #e0e0e0' : `1px solid ${p.border}`,
-              borderRight: isPresentationMode ? `${parseInt(m.split('-')[1]) % 3 === 0 ? '3px solid #aaa' : '1px solid #e8e8e8'}` : undefined,
-              color: isPresentationMode ? '#444' : p.text,
-              fontWeight: isPresentationMode ? 600 : 500,
+              background: '#fff',
+              border: 'none',
+              borderBottom: '2px solid #e0e0e0',
+              borderRight: `${parseInt(m.split('-')[1]) % 3 === 0 ? '3px solid #aaa' : '1px solid #e8e8e8'}`,
+              color: '#444',
+              fontWeight: 600,
               fontSize: isPresentationMode ? 14 : 12,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               zIndex: 3,
@@ -635,7 +664,9 @@ export default function RoadmapBoard({
               const range  = taskColRange(months, visibleMonths)
               if (!range) return null       // skip out-of-view tasks without consuming a row
               const currentRow = presRow++
-              const rowColor = rowColorMap[item.rowKey] ?? '#8c8c8c'
+              const rowColor = colorMode === 'state'
+                ? stateBarColor(item.task.state, states)
+                : (rowColorMap[item.rowKey] ?? '#8c8c8c')
 
               return (
                 <React.Fragment key={`task-pres-${item.task.id}`}>
@@ -742,12 +773,13 @@ export default function RoadmapBoard({
                 <div key={`sl-${item.swimlane}`} style={{
                   gridColumn: `1 / ${zoomMonths + 2}`,
                   gridRow: item.gridRow,
-                  background: isArchived ? '#fff7e6' : '#f0f2f5',
-                  borderBottom: `1px solid ${isArchived ? '#ffd591' : '#d9d9d9'}`,
-                  borderTop: `1px solid ${isArchived ? '#ffd591' : '#d9d9d9'}`,
+                  background: isArchived ? '#fff7e6' : '#fff',
+                  borderTop: `3px solid ${isArchived ? '#ffd591' : '#d0d0d0'}`,
+                  borderBottom: '1px solid #ececec',
                   padding: '0 10px',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   fontSize: 13,
+                  color: isArchived ? '#d46b08' : '#333',
                   height: TASK_ROW_HEIGHT,
                   display: 'flex', alignItems: 'center', gap: 8,
                 }}>
@@ -776,22 +808,22 @@ export default function RoadmapBoard({
                 <div key={`lh-${item.label}`} style={{
                   gridColumn: `1 / ${zoomMonths + 2}`,
                   gridRow: item.gridRow,
-                  background: '#e6f4ff',
-                  borderBottom: '1px solid #91caff',
-                  borderTop: '1px solid #91caff',
+                  background: '#fff',
+                  borderTop: '3px solid #d0d0d0',
+                  borderBottom: '1px solid #ececec',
                   padding: '0 10px',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   fontSize: 13,
-                  color: '#0958d9',
+                  color: '#333',
                   height: TASK_ROW_HEIGHT,
                   display: 'flex', alignItems: 'center',
-                  gap: 6,
+                  gap: 8,
                 }}>
                   <span style={{
                     display: 'inline-block',
                     width: 8, height: 8,
                     borderRadius: '50%',
-                    background: '#4096ff',
+                    background: '#999',
                     flexShrink: 0,
                   }} />
                   {item.label}
@@ -803,25 +835,25 @@ export default function RoadmapBoard({
               const months   = getEffectiveMonths(item.task)
               const range    = taskColRange(months, visibleMonths)
               const isDragging = draggingRef.current?.taskId === item.task.id
-              const taskRowH = compactView ? TASK_ROW_HEIGHT : TASK_ROW_HEIGHT_EXPANDED
               const desc     = compactView ? '' : descriptionPreview(item.task.description)
               const inView   = range !== null
-              const rowH     = inView ? taskRowH : 0
-              const { barColor, barOpacity, strikethrough } = barStateStyle(item.task)
-              const barBg    = barColor ?? Q_PALETTE[quarterIndex(months[0] ?? visibleMonths[0])].bar
+              const rowH     = inView ? TASK_ROW_HEIGHT_EXPANDED : 0
+              const { barOpacity, strikethrough } = barStateStyle(item.task)
+              const barBg = colorMode === 'state'
+                ? stateBarColor(item.task.state, states)
+                : (rowColorMap[item.rowKey] ?? '#8c8c8c')
 
               return (
                 <React.Fragment key={`task-${item.task.id}`}>
                   {/* Row header cell */}
                   <div style={{
                     gridColumn: 1, gridRow: item.gridRow,
-                    background: '#fafafa',
-                    borderRight: '1px solid #e8e8e8',
+                    background: '#fff',
+                    borderRight: '1px solid #e0e0e0',
                     borderBottom: '1px solid #f0f0f0',
                     height: rowH,
                     overflow: 'hidden',
-                    opacity: inView ? 1 : 0,
-                    transition: 'height 300ms ease, opacity 300ms ease',
+                    transition: 'height 300ms ease',
                   }} />
 
                   {/* Month background cells */}
@@ -832,13 +864,12 @@ export default function RoadmapBoard({
                       <div key={colIdx} style={{
                         gridColumn: colIdx + 2,
                         gridRow: item.gridRow,
-                        background: p.bg,
+                        background: '#fff',
                         borderBottom: '1px solid #f0f0f0',
-                        borderRight: `1px solid ${isQuarterEnd ? p.border : '#f0f0f0'}`,
+                        borderRight: isQuarterEnd ? '3px solid #aaa' : '1px solid #ebebeb',
                         height: rowH,
                         overflow: 'hidden',
-                        opacity: inView ? 0.5 : 0,
-                        transition: 'height 300ms ease, opacity 300ms ease',
+                        transition: 'height 300ms ease',
                       }} />
                     )
                   })}
@@ -849,8 +880,8 @@ export default function RoadmapBoard({
                       gridColumn: `${range.startIdx + 2} / ${range.endIdx + 3}`,
                       gridRow: item.gridRow,
                       zIndex: 1,
-                      padding: '5px 3px',
-                      height: taskRowH,
+                      padding: '7px 5px',
+                      height: TASK_ROW_HEIGHT_EXPANDED,
                       display: 'flex',
                       alignItems: 'center',
                       position: 'relative',
@@ -859,20 +890,22 @@ export default function RoadmapBoard({
                       <div
                         style={{
                           flex: 1,
-                          height: compactView ? 26 : 46,
-                          background: compactView ? barBg : barBg + '22',
-                          border: compactView ? undefined : `2px solid ${barBg}`,
+                          height: 44,
+                          background: lightenHex(barBg, 0.85),
+                          border: `1.5px solid ${barBg}`,
                           opacity: isDragging ? 0.75 : barOpacity,
-                          borderRadius: range.extendsBefore ? '0 4px 4px 0' : range.extendsAfter ? '4px 0 0 4px' : 4,
-                          borderLeft: range.extendsBefore ? (compactView ? '3px solid rgba(0,0,0,0.25)' : `3px solid ${barBg}`) : undefined,
-                          outline: selectedTaskIds?.has(item.task.id) ? '2px solid #fff' : undefined,
-                          boxShadow: selectedTaskIds?.has(item.task.id) ? '0 0 0 4px #1677ff' : '0 1px 4px rgba(0,0,0,0.18)',
+                          borderRadius: range.extendsBefore ? '0 6px 6px 0' : range.extendsAfter ? '6px 0 0 6px' : 6,
+                          borderLeft: range.extendsBefore ? `4px solid ${barBg}` : undefined,
+                          outline: selectedTaskIds?.has(item.task.id) ? `2px solid ${barBg}` : undefined,
+                          boxShadow: selectedTaskIds?.has(item.task.id)
+                            ? `0 0 0 3px ${barBg}55`
+                            : '0 3px 10px rgba(0,0,0,0.10), 0 1px 4px rgba(0,0,0,0.07)',
                           display: 'flex',
-                          flexDirection: compactView ? 'row' : 'column',
-                          alignItems: compactView ? 'center' : 'flex-start',
-                          justifyContent: compactView ? undefined : 'center',
-                          padding: compactView ? '0 22px 0 8px' : '4px 22px 4px 8px',
-                          color: compactView ? '#fff' : 'rgba(0,0,0,0.82)',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          justifyContent: 'center',
+                          padding: '4px 22px 4px 10px',
+                          color: 'rgba(0,0,0,0.82)',
                           cursor: 'grab',
                           userSelect: 'none',
                           overflow: 'hidden',
@@ -894,8 +927,8 @@ export default function RoadmapBoard({
                         }}
                       >
                         <div style={{
-                          fontSize: compactView ? 12 : 14,
-                          fontWeight: compactView ? 500 : 700,
+                          fontSize: 13,
+                          fontWeight: 600,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -904,35 +937,31 @@ export default function RoadmapBoard({
                         }}>
                           {item.task.title || '(untitled)'}
                         </div>
-                        {!compactView && (
+                        {!compactView && desc && (
                           <div style={{
-                            display: 'flex', alignItems: 'center', gap: 6,
-                            width: '100%', marginTop: 2, overflow: 'hidden',
+                            fontSize: 10,
+                            color: 'rgba(0,0,0,0.50)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            width: '100%',
+                            marginTop: 2,
                           }}>
-                            {desc && (
-                              <div style={{
-                                fontSize: 11,
-                                opacity: 0.85,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                flex: 1,
-                              }}>
-                                {desc}
-                              </div>
-                            )}
-                            {swimlaneMode && item.task.label && (
-                              <div style={{
-                                fontSize: 10,
-                                background: 'rgba(255,255,255,0.25)',
-                                borderRadius: 3,
-                                padding: '1px 5px',
-                                whiteSpace: 'nowrap',
-                                flexShrink: 0,
-                              }}>
-                                {item.task.label}
-                              </div>
-                            )}
+                            {desc}
+                          </div>
+                        )}
+                        {!compactView && swimlaneMode && item.task.label && (
+                          <div style={{
+                            fontSize: 9,
+                            color: barBg,
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            width: '100%',
+                            marginTop: 1,
+                          }}>
+                            {item.task.label}
                           </div>
                         )}
 
@@ -944,9 +973,9 @@ export default function RoadmapBoard({
                             width: 18,
                             cursor: 'ew-resize',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            background: 'rgba(0,0,0,0.12)',
-                            borderRadius: '0 4px 4px 0',
-                            fontSize: 10, color: 'rgba(255,255,255,0.8)',
+                            background: `${barBg}22`,
+                            borderRadius: '0 6px 6px 0',
+                            fontSize: 10, color: barBg,
                           }}
                           onMouseDown={e => { e.stopPropagation(); startDrag(e, item.task, 'resize') }}
                         >
@@ -965,7 +994,7 @@ export default function RoadmapBoard({
       </div>
 
       {/* ── Presentation mode: colour legend overlay ── */}
-      {isPresentationMode && !showRowDividers && presentationRows.length > 0 && (
+      {isPresentationMode && !showRowDividers && (presentationRows.length > 0 || colorMode === 'state') && (
         <div style={{
           position: 'absolute',
           bottom: 28,
@@ -980,20 +1009,30 @@ export default function RoadmapBoard({
           maxWidth: 240,
         }}>
           <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: '#444' }}>
-            {swimlaneMode ? 'Swimlanes' : 'Labels'}
+            {colorMode === 'state' ? 'States' : (swimlaneMode ? 'Swimlanes' : 'Labels')}
           </div>
-          {presentationRows.map(row => (
-            <div key={row} style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>
-              <div style={{
-                width: 14, height: 14,
-                borderRadius: 3,
-                background: rowColorMap[row],
-                flexShrink: 0,
-                boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
-              }} />
-              <span style={{ fontSize: 13, color: '#333', lineHeight: 1.3 }}>{row}</span>
-            </div>
-          ))}
+          {colorMode === 'state'
+            ? (states || []).map(s => (
+                <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>
+                  <div style={{
+                    width: 14, height: 14, borderRadius: 3,
+                    background: stateBarColor(s, states),
+                    flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
+                  }} />
+                  <span style={{ fontSize: 13, color: '#333', lineHeight: 1.3 }}>{s}</span>
+                </div>
+              ))
+            : presentationRows.map(row => (
+                <div key={row} style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>
+                  <div style={{
+                    width: 14, height: 14, borderRadius: 3,
+                    background: rowColorMap[row],
+                    flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
+                  }} />
+                  <span style={{ fontSize: 13, color: '#333', lineHeight: 1.3 }}>{row}</span>
+                </div>
+              ))
+          }
         </div>
       )}
 

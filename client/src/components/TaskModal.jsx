@@ -124,11 +124,9 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
   const [roadmapStart, setRoadmapStart] = useState('')
   const [roadmapEnd, setRoadmapEnd] = useState('')
   const [jira, setJira] = useState('')
-  const [logo, setLogo] = useState('')
+  const [jiraInput, setJiraInput] = useState('')
   const titleTimer = useRef(null)
   const descTimer  = useRef(null)
-  const jiraTimer  = useRef(null)
-  const logoTimer  = useRef(null)
   const editorWrapperRef = useRef(null)
 
   // Intercept paste events on the markdown editor and convert HTML → markdown
@@ -165,7 +163,7 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
       setRoadmapStart(sorted[0] || '')
       setRoadmapEnd(sorted[sorted.length - 1] || '')
       setJira(task.jira || '')
-      setLogo(task.logo || '')
+      setJiraInput('')
       // fetch images list
       fetch(`/api/boards/${boardId}/tasks/${task.id}/images`)
         .then(r => r.json())
@@ -182,16 +180,18 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
     }, 600)
   }
 
-  const saveJira = (val) => {
-    clearTimeout(jiraTimer.current)
-    setJira(val)
-    jiraTimer.current = setTimeout(() => onUpdate(task.id, { jira: val }), 600)
+  const commitJira = () => {
+    const trimmed = jiraInput.trim()
+    if (!trimmed) return
+    setJira(trimmed)
+    setJiraInput('')
+    onUpdate(task.id, { jira: trimmed })
   }
 
-  const saveLogo = (val) => {
-    clearTimeout(logoTimer.current)
-    setLogo(val)
-    logoTimer.current = setTimeout(() => onUpdate(task.id, { logo: val }), 600)
+  const removeJira = () => {
+    setJira('')
+    setJiraInput('')
+    onUpdate(task.id, { jira: '' })
   }
 
   const saveDescription = (val) => {
@@ -397,12 +397,36 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
           }
         />
         )}
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Created: {task.created ? new Date(task.created).toLocaleDateString() : '—'}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Updated: {task.updated ? new Date(task.updated).toLocaleDateString() : '—'}
-        </Typography.Text>
+        {/* ── Jira ticket ── */}
+        {jira ? (
+          <a
+            href={`${import.meta.env.VITE_JIRA_BASE_URL || 'https://jira.atlassian.net'}/browse/${jira.startsWith('http') ? jira.split('/').pop() : jira}`}
+            target="_blank" rel="noreferrer"
+            onClick={e => e.stopPropagation()}
+            style={{ textDecoration: 'none' }}
+          >
+            <Tag
+              color="blue"
+              closable={!readOnly}
+              onClose={readOnly ? undefined : (e) => { e.preventDefault(); removeJira() }}
+              style={{ margin: 0, cursor: 'pointer', fontWeight: 500 }}
+            >
+              {jira.startsWith('http') ? jira.split('/').pop() : jira}
+            </Tag>
+          </a>
+        ) : (
+          !readOnly && (
+            <Input
+              value={jiraInput}
+              onChange={e => setJiraInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') commitJira() }}
+              onBlur={commitJira}
+              placeholder="Add Jira ticket…"
+              size="small"
+              style={{ width: 140, fontSize: 12 }}
+            />
+          )
+        )}
       </Space>
 
       <div
@@ -420,7 +444,14 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
         />
       </div>
 
-      {images.length > 0 && (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 16, marginBottom: 8, marginTop: -4 }}>
+        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+          Created: {task.created ? new Date(task.created).toLocaleDateString() : '—'}
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+          Updated: {task.updated ? new Date(task.updated).toLocaleDateString() : '—'}
+        </Typography.Text>
+      </div> && (
         <>
           <Divider orientation="left" style={{ fontSize: 13 }}>Images (drag &amp; drop to add)</Divider>
           <Image.PreviewGroup>
@@ -502,45 +533,7 @@ export default function TaskModal({ boardId, task, states, swimlanes, labels, op
         )}
       </Space>
 
-      <Space wrap style={{ marginTop: 10, alignItems: 'center' }}>
-        <Typography.Text style={{ fontSize: 13, minWidth: 68 }}>Jira</Typography.Text>
-        <Input
-          value={jira}
-          onChange={e => saveJira(e.target.value)}
-          placeholder="PROJ-123 or full URL"
-          style={{ width: 240 }}
-          disabled={readOnly}
-          allowClear
-        />
-        {jira && (
-          <a
-            href={jira.startsWith('http') ? jira : `https://jira.atlassian.net/browse/${jira}`}
-            target="_blank" rel="noreferrer"
-            style={{ fontSize: 12 }}
-          >
-            Open ↗
-          </a>
-        )}
-      </Space>
 
-      <Space wrap style={{ marginTop: 10, alignItems: 'center' }}>
-        <Typography.Text style={{ fontSize: 13, minWidth: 68 }}>Logo URL</Typography.Text>
-        <Input
-          value={logo}
-          onChange={e => saveLogo(e.target.value)}
-          placeholder="https://…/logo.png"
-          style={{ width: 240 }}
-          disabled={readOnly}
-          allowClear
-        />
-        {logo && (
-          <img
-            src={logo}
-            alt="logo preview"
-            style={{ height: 32, width: 32, objectFit: 'contain', borderRadius: 4, border: '1px solid #e8e8e8' }}
-          />
-        )}
-      </Space>
 
       <Divider />
       {!readOnly && (

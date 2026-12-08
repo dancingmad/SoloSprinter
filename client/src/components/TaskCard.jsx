@@ -14,6 +14,17 @@ function labelColor(label) {
   return LABEL_COLORS[hash % LABEL_COLORS.length]
 }
 
+const JIRA_BASE = import.meta.env.VITE_JIRA_BASE_URL || 'https://jira.atlassian.net'
+
+function jiraLinks(jira) {
+  if (!jira) return []
+  return String(jira).split(/[,\s]+/).filter(Boolean).map(v =>
+    v.startsWith('http')
+      ? { key: v.split('/').pop(), href: v }
+      : { key: v, href: `${JIRA_BASE}/browse/${v}` }
+  )
+}
+
 function countSubtasks(description) {
   if (!description) return { total: 0, done: 0 }
   const lines = description.split('\n')
@@ -51,6 +62,8 @@ export default function TaskCard({ task, onClick, compactView, swimlaneMode = tr
       .filter(l => !/\[ \]|\[x\]/i.test(l))
       .join('\n')
   }, [task.description])
+
+  const jiras = useMemo(() => jiraLinks(task.jira), [task.jira])
 
   const previewText = hovered ? fullPreviewText : fullPreviewText.slice(0, 200)
 
@@ -117,6 +130,26 @@ export default function TaskCard({ task, onClick, compactView, swimlaneMode = tr
             >
               {task.title || <span style={{ color: '#bbb' }}>Untitled</span>}
             </Typography.Text>
+          )}
+
+          {jiras.length > 0 && (
+            <span style={{ fontSize: 11, marginLeft: 6, flexShrink: 0, whiteSpace: 'nowrap' }}>
+              {jiras.map((j, i) => (
+                <React.Fragment key={j.key}>
+                  {i > 0 && ' '}
+                  <a
+                    href={j.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    onPointerDown={e => e.stopPropagation()}
+                    style={{ color: '#1677ff', fontWeight: 500 }}
+                  >
+                    ({j.key})
+                  </a>
+                </React.Fragment>
+              ))}
+            </span>
           )}
 
           {task.priority !== undefined && task.priority !== null && (
